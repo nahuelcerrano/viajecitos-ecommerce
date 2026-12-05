@@ -20,10 +20,16 @@ Esta carpeta describe **cómo está hecho el proyecto hoy** (relevado del códig
 | Carrito en backend | ✅ `CarritoController` + `CarritoService` (crear, ver, agregar, cambiar cantidad, quitar, vaciar) |
 | Capa de servicios (BLL) | ✅ `Viajecitos.Services`: reglas de negocio, DTOs y excepciones; los controladores solo manejan HTTP |
 | DTOs | 🟡 Solo el carrito (en la BLL); Destino y Hotel exponen la entidad |
-| Front conectado a la API | 🟡 Solo `ViajesSection` y `HotelSection` (páginas `/viajes`, `/viajes/destinos`, `/viajes/hoteles`). El resto sigue con mocks |
-| Carrito en front | ⚠️ En memoria y basado en ids del mock (ver abajo) |
+| Front conectado a la API | 🟡 Catálogo (`ViajesSection`, `HotelSection`: `/viajes`, `/viajes/destinos`, `/viajes/hoteles`) y carrito (`/compras`). Home, servicios y nosotros siguen con mocks |
+| Carrito en front | ✅ Usa la API (`CartContext` + `services/carritoApi.js`); el id del carrito se guarda en `localStorage` (09/11/2026) |
 | Estilos del front | ✅ Solo Tailwind con theme propio en `tailwind.config.js` (09/11/2026, ver [05 § 8](05-frontend-componentes.md#8-estilos-y-theme)) |
 | Checkout / autenticación | ❌ Pendiente |
+
+## Repositorio, ramas y deploy
+
+- Repo: <https://github.com/nahuelcerrano/viajecitos-ecommerce> (antes `viajecitos-react`; GitHub redirige las URLs viejas).
+- `main`: rama de desarrollo integrado. Las ramas `feat/...` y `refactor/...` salen de `main` y vuelven con `git merge --no-ff`.
+- `demo`: rama que despliega **Vercel** a producción. Es la versión del front que funciona solo con mocks, porque en Vercel no hay backend. Cuando la API esté publicada, Vercel vuelve a desplegar `main` y `demo` se puede borrar.
 
 ## Problemas detectados
 
@@ -39,10 +45,10 @@ Encontrados al leer el código para esta documentación. **No se corrigió nada*
 
 ### Frontend
 
-6. **"Comprar" no funciona con datos de la API.** `ViajesCard` llama `addToCart(guid)`, pero `CartContext` solo tiene claves `country1…N` del mock: `undefined + 1` da `NaN`. Además `Cart` recorre el mock `destinos`, así que los ítems que vienen de la API (y todos los hoteles) nunca aparecen en el carrito. Se resuelve al conectar el carrito con la API.
+6. ~~**"Comprar" no funciona con datos de la API.** `ViajesCard` llama `addToCart(guid)`, pero `CartContext` solo tiene claves `country1…N` del mock: `undefined + 1` da `NaN`. Además `Cart` recorre el mock `destinos`, así que los ítems que vienen de la API (y todos los hoteles) nunca aparecen en el carrito. Se resuelve al conectar el carrito con la API.~~ **Resuelto (09/11/2026):** el carrito del front pasó a la API; `ViajesCard` manda `destinoId` u `hotelId` según la prop `tipo` y `/compras` muestra lo que devuelve `GET /api/Carrito/{id}` (destinos y hoteles).
 7. **`DestinoCard` espera la prop `city`**, pero los destinos tienen `name`: en el home las tarjetas muestran el país sin ciudad.
 8. **Links rotos a `/contact`** en `Footer` y `FooterContact` (la ruta es `/contacto`): caen en el comodín y van a `/home`.
-9. **`removeFromCart` permite cantidades negativas.**
+9. ~~**`removeFromCart` permite cantidades negativas.**~~ **Resuelto (09/11/2026):** el "−" manda `cantidad − 1` a la API y en `0` el ítem se quita.
 10. **Hooks de fetch sin control de error HTTP.** No revisan `response.ok`; un 404/500 termina en error de parseo o en lista vacía sin aviso al usuario.
 11. **Código muerto:** `viajes/pages/index.js` exporta `TripPage` y `OfficePage`, que no existen; `data/verano.js` no se usa; `ViajesSection` y `HotelSection` importan mocks que ya no usan; `useFetchDestinos` importa `use` sin usarlo.
 12. **Prop con nombre inconsistente:** `numCardsToShow` (ViajesSection) vs `numCardstoShow` (HotelSection).

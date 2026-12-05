@@ -1,11 +1,14 @@
-version: '3.8'
+# Levanta todo el proyecto con un solo comando:  docker compose up -d
+# Solo la base (si vas a correr la API desde Visual Studio):  docker compose up -d db
+# Los valores ${...} se leen del archivo .env (copiar .env.example y completar)
 
 services:
+  # --------------------------------------
+  # BASE DE DATOS (PostgreSQL)
   db:
     image: postgres:16-alpine
     container_name: viajecitos_postgres
     restart: always
-    # Los valores se leen del archivo .env (copiar .env.example y completar)
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -14,6 +17,74 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # El backend espera a que Postgres acepte conexiones antes de arrancar
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # --------------------------------------
+  # BACKEND (.NET 10 con dotnet watch → recarga al guardar)
+  backend:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    container_name: viajecitos_backend
+    working_dir: /src
+    command: dotnet watch --project Viajecitos.API --non-interactive run --no-launch-profile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:5016
+      # Dentro de Docker la base se llama "db" (nombre del servicio), no localhost.
+      # Las variables de entorno pisan a User Secrets, así que no hace falta tocar nada en la API.
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      DOTNET_USE_POLLING_FILE_WATCHER: "true"   # en Windows los cambios del disco no llegan al contenedor sin polling
+      DOTNET_WATCH_RESTART_ON_RUDE_EDIT: "true"  # si un cambio no admite hot reload, reinicia solo
+    ports:
+      - "5016:5016"
+    volumes:
+      - ./Backend/Viajecitos:/src
+      - nuget_data:/root/.nuget/packages
+      # bin/ y obj/ propios del contenedor (Linux) para no mezclarlos con los de Visual Studio (Windows)
+      - /src/Viajecitos.API/bin
+      - /src/Viajecitos.API/obj
+      - /src/Viajecitos.Core/bin
+      - /src/Viajecitos.Core/obj
+      - /src/Viajecitos.Data/bin
+      - /src/Viajecitos.Data/obj
+      - /src/Viajecitos.Services/bin
+      - /src/Viajecitos.Services/obj
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # --------------------------------------
+  # FRONTEND (React + Vite)
+  frontend:
+    image: node:22-alpine
+    container_name: viajecitos_frontend
+    working_dir: /app
+    command: sh -c "yarn install --frozen-lockfile && yarn dev --host 0.0.0.0"
+    environment:
+      API_PROXY_TARGET: http://backend:5016  # el proxy /api de Vite apunta al contenedor del backend
+      VITE_USE_POLLING: "true"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./Frontend:/app
+      - /app/node_modules  # node_modules del contenedor (Linux), separado del de Windows
+    depends_on:
+      - backend
+
+  # --------------------------------------
+  # DOZZLE (logs de todos los contenedores en http://localhost:8888)
+  dozzle:
+    image: amir20/dozzle:latest
+    container_name: dozzle
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "8888:8080"
 
 volumes:
   postgres_data:
+  nuget_data:

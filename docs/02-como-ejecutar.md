@@ -1,7 +1,33 @@
 # 02 · Cómo ejecutar el proyecto
 
 Orden recomendado: **1) Base de datos → 2) Backend → 3) Frontend**.
-Todos los comandos se escriben desde la raíz del repo (`viajecitos-react/`) salvo que se indique otra carpeta.
+Todos los comandos se escriben desde la raíz del repo (`viajecitos-ecommerce/`, o la carpeta donde lo clonaste) salvo que se indique otra carpeta.
+
+## Opción rápida: todo con Docker (un solo comando)
+
+Requisitos: Docker Desktop y el archivo `.env` creado (ver paso 1). No hace falta tener instalados Node, Yarn ni .NET, ni configurar User Secrets: la connection string se arma en `docker-compose.yml` con los datos del `.env`.
+
+```bash
+docker compose up -d          # levanta db, backend, frontend y dozzle
+docker compose logs -f backend   # o mirar los logs en Dozzle
+docker compose down           # apaga todo (los datos quedan en el volumen)
+```
+
+| Servicio | Contenedor | URL |
+|---|---|---|
+| Frontend | `viajecitos_frontend` | http://localhost:5173 |
+| API + Swagger | `viajecitos_backend` | http://localhost:5016/swagger |
+| PostgreSQL | `viajecitos_postgres` | localhost:5432 |
+| Dozzle (logs) | `dozzle` | http://localhost:8888 |
+
+- Orden de arranque: `db` → (cuando el healthcheck da OK) `backend` → `frontend`.
+- Hot reload: el código se monta como volumen. El backend corre con `dotnet watch` y el frontend con `yarn dev`, así que al guardar un archivo se recarga solo.
+- La primera vez tarda unos minutos (descarga de imágenes, `dotnet restore` y `yarn install`). Los paquetes de NuGet quedan cacheados en el volumen `nuget_data`.
+- Dentro de Docker el proxy de Vite apunta a `http://backend:5016` (variable `API_PROXY_TARGET`); fuera de Docker sigue usando `http://localhost:5016`.
+- **Para depurar la API con Visual Studio**, levantar solo la base con `docker compose up -d db` (si el contenedor `viajecitos_backend` está corriendo, ocupa el puerto 5016) y seguir los pasos 2 y 3.
+- Si agregás un paquete NuGet o una dependencia de Yarn: `docker compose restart backend` (o `frontend`).
+
+---
 
 ## 0. Requisitos (una sola vez)
 
@@ -164,7 +190,8 @@ yarn preview       # servir el build localmente
 
 - En desarrollo, Vite redirige todo lo que empiece con `/api` a `http://localhost:5016` (ver `vite.config.js`). Por eso **la API tiene que estar corriendo** para que carguen `/viajes`, `/viajes/destinos` y `/viajes/hoteles`; si no, esas secciones quedan vacías (el error aparece en la consola del navegador).
 - El resto de las páginas (home, servicios, nosotros, contacto) usa datos mock y funciona sin backend.
-- El deploy en Vercel (<https://viajecitos-react.vercel.app>) no tiene backend: el proxy de Vite solo existe en desarrollo.
+- El deploy en Vercel (<https://viajecitos-react.vercel.app>) sale de la rama `demo` y no tiene backend: el proxy de Vite solo existe en desarrollo.
+- El carrito (`/compras` y los botones "Comprar") también usa la API: sin backend, "Comprar" muestra "Error, reintentá".
 
 ---
 

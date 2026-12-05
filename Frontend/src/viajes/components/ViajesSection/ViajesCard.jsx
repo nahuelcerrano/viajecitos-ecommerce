@@ -1,8 +1,16 @@
-import React, { useContext } from "react";
+import React, { useContext, useState } from "react";
 import { CartContext } from '../../../context/Cart'
 import { AiFillStar, AiOutlineStar } from 'react-icons/ai'
 
+const textoBoton = {
+  idle: 'Comprar',
+  loading: 'Agregando...',
+  ok: 'Agregado ✓',
+  error: 'Error, reintentá',
+}
+
 export const ViajesCard = ({
+  tipo = 'destino',   // 'destino' | 'hotel': define qué id se manda al carrito
   id, Id,             // Soporta el mock o el Guid de C#
   url, Url,           // Soporta el mock o la API
   imageId, ImageId,   // Soporta el mock o la API
@@ -11,6 +19,7 @@ export const ViajesCard = ({
   price, Price
 }) => {
   const { addToCart } = useContext(CartContext)
+  const [estado, setEstado] = useState('idle')
 
   const validId = id || Id;
   const validUrl = url || Url || "countries";
@@ -23,6 +32,14 @@ export const ViajesCard = ({
 
   const destinoImageUrl = `/${validUrl}/${validImageId}.jpg`;
   const capsName = validName.toUpperCase();
+
+  const handleComprar = async () => {
+    setEstado('loading')
+    const item = tipo === 'hotel' ? { hotelId: validId } : { destinoId: validId }
+    const ok = await addToCart(item)
+    setEstado(ok ? 'ok' : 'error')
+    setTimeout(() => setEstado('idle'), 1500)
+  }
 
   return (
     <div className="grid grid-rows-[15rem_15rem_3rem] justify-start overflow-hidden rounded-[0.4rem] bg-white shadow-card transition-all duration-500 ease-[ease] hover:scale-[1.03]">
@@ -43,10 +60,11 @@ export const ViajesCard = ({
       </div>
       <div className="flex flex-col items-start overflow-hidden">
         <button 
-          onClick={() => addToCart(validId)} 
-          className="m-0 h-full w-full rounded-none bg-accent-gradient bg-300% font-sans text-base font-medium text-white shadow-accent transition-all duration-[400ms] ease-in-out hover:bg-right-top"
+          onClick={handleComprar}
+          disabled={estado === 'loading'}
+          className="m-0 h-full w-full rounded-none bg-accent-gradient bg-300% font-sans text-base font-medium text-white shadow-accent transition-all duration-[400ms] ease-in-out hover:bg-right-top disabled:cursor-wait"
         >
-          Comprar
+          { textoBoton[estado] }
         </button>
       </div>
     </div>
