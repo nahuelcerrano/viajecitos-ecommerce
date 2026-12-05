@@ -10,6 +10,7 @@ src/
 ├── router/                AppRouter (rutas de primer nivel)
 ├── context/               Cart.jsx, Filters.jsx
 ├── helpers/               ScrollToTop.jsx
+├── services/              carritoApi.js (llamadas a la API del carrito)
 ├── data/                  Mocks (destinos, hoteles, ads, banks, viajes, nosotros, ico)
 ├── ui/components/         Navbar, Footer, Newsletter, SectionImg(+Card)
 ├── contacto/              Página de contacto (navbar/footer propios)
@@ -85,19 +86,27 @@ Cualquier componente debajo de `AppRouter` puede leer `CartContext` y `FiltersCo
 
 ### `CartContext` — `context/Cart.jsx`
 
-Estado: `cartItems` = objeto `{ [id]: cantidad }`. Se inicializa con una clave por destino del mock (`country1`, `country2`, … en 0).
+El carrito vive en la **API** (`/api/Carrito`). El contexto guarda el `CarritoDto` que devuelve el backend y llama a la API a través de `services/carritoApi.js` (los componentes nunca usan `fetch` directo).
+
+- **Id del carrito:** se guarda en `localStorage` (`viajecitos.carritoId`). Al cargar la app, si hay un id, se pide `GET /api/Carrito/{id}`; si responde 404 (carrito borrado), se descarta y se empieza de cero.
+- **Creación perezosa:** el carrito se crea (`POST /api/Carrito`) recién con el primer "Comprar". Un `ref` evita crear dos carritos si se hacen varios clicks seguidos.
+- **Después de cada cambio** (las operaciones devuelven 204) se vuelve a pedir el carrito con `GET` y se actualiza el estado.
 
 | Valor expuesto | Tipo | Qué hace |
 |---|---|---|
-| `cartItems` | `{ [id: string]: number }` | Cantidades por id |
-| `addToCart(itemId)` | función | Suma 1 a `cartItems[itemId]` |
-| `removeFromCart(itemId)` | función | Resta 1 (no impide bajar de 0) |
-| `clearCart()` | función | Vuelve al estado inicial (todo en 0) |
-| `getTotalCartAmount()` | función → number | Suma `cantidad × price` buscando cada id en el mock `destinos` |
+| `items` | `ItemCarritoDto[]` (`{id, destinoId, hotelId, nombre, imagen, cantidad, precioUnitario, subtotal}`) | Ítems del carrito (`[]` si todavía no hay carrito) |
+| `total` | number | Total calculado por la API |
+| `isLoading` | boolean | `true` mientras se recupera el carrito guardado al iniciar |
+| `error` | string \| null | Último error de la API (`detail` o `title` del ProblemDetails) |
+| `addToCart({ destinoId } \| { hotelId })` | función → `Promise<boolean>` | Crea el carrito si hace falta y agrega 1 unidad. Devuelve `true`/`false` para el feedback del botón |
+| `updateQuantity(itemId, cantidad)` | función → `Promise<boolean>` | `PUT` de la cantidad; `0` quita el ítem |
+| `clearCart()` | función → `Promise<boolean>` | Vacía el carrito (el carrito sigue existiendo) |
 
-Consumidores: `ViajesCard` (addToCart), `CartItem` (cartItems, addToCart, removeFromCart), `Cart` (cartItems, clearCart, getTotalCartAmount).
+Consumidores: `ViajesCard` (addToCart), `CartItem` (updateQuantity), `Cart` (items, total, isLoading, error, clearCart).
 
-> El carrito es **solo de memoria** (se pierde al recargar) y depende de los ids del mock. Ver [README → Problemas detectados](README.md#problemas-detectados).
+### `services/carritoApi.js`
+
+Una función por endpoint: `crearCarrito`, `obtenerCarrito`, `agregarItem`, `actualizarCantidad`, `vaciarCarrito`. Todas revisan `response.ok`; si la API responde error, lanzan `ApiError` (`status` + mensaje del ProblemDetails).
 
 ### `FiltersContext` — `context/Filters.jsx`
 
@@ -213,12 +222,13 @@ HotelesPage                         al montar: setCurrentPage('HotelesPage')
 ### `Cart` (`/compras`)
 
 ```
-Cart                                → CartContext (cartItems, clearCart, getTotalCartAmount)
+Cart                                → CartContext (items, total, isLoading, error, clearCart)
 ├── PageHeader(page='cart') → HeroBanner
-├── CartItem × (destinos del mock con cantidad ≠ 0)
-│     ({id, url, alt, name, country, description, price})
-│     → CartContext (cartItems, addToCart, removeFromCart)
-└── "Seguir comprando" → /viajes/destinos · "Terminar compra" → clearCart()
+├── mensaje de error (si la API falló) · "Cargando carrito..." · "carrito vacío"
+├── CartItem × items  ← API (ItemCarritoDto)
+│     ({id, nombre, imagen, cantidad, precioUnitario, subtotal})
+│     → CartContext (updateQuantity)   "−" = cantidad−1 (0 quita) · "+" = cantidad+1 (deshabilitado en 99)
+└── Total · "Seguir comprando" → /viajes/destinos · "Terminar compra" → clearCart()
 ```
 
 ### `ContactPage` (`/contacto`)
@@ -246,12 +256,12 @@ ContactPage
 | `OfertaCard` | `id, title, description, off` | — | `OfertaSection`, `ServicesDiscount` |
 | `NosotrosCard` | `id, title, description` | — | `NosotrosSection` |
 | `ImageSlider` | `ads: Array<{id, title, subtitle, description}>` | — | `AdSection`, `ViajesAdSection` |
-| `ViajesSection` | `numCardsToShow: number` | — | `ViajesPage`, `DestinosPage` |
-| `HotelSection` | `numCardstoShow: number` *(con "t" minúscula)* | — | `ViajesPage`, `HotelesPage` |
-| `ViajesCard` | `id/Id, url/Url, imageId/ImageId, name/Name, description/Description, price/Price` (acepta mock o API) | `addToCart(id)` vía `CartContext` | `ViajesSection`, `HotelSection` |
+| `ViajesSection` | `numCardsToShow: number` | Pasa `tipo='destino'` a cada `ViajesCard` | `ViajesPage`, `DestinosPage` |
+| `HotelSection` | `numCardstoShow: number` *(con "t" minúscula)* | Pasa `tipo='hotel'` a cada `ViajesCard` | `ViajesPage`, `HotelesPage` |
+| `ViajesCard` | `tipo: 'destino' \| 'hotel'` + `id/Id, url/Url, imageId/ImageId, name/Name, description/Description, price/Price` (acepta mock o API) | `addToCart({ destinoId })` o `addToCart({ hotelId })` vía `CartContext`; el botón muestra "Agregando...", "Agregado ✓" o "Error, reintentá" | `ViajesSection`, `HotelSection` |
 | `DestinoFilters` | — | `updateFilters({minPrice})`, `updateFilters({continent})` vía `useFilters` | `DestinosPage`, `HotelesPage` |
 | `ToursCards` | `id, name, alt, price, discount, bank, rating, guide` | — | `ServicesTours` |
-| `CartItem` | `id, url, alt, name, country, description, price` | `addToCart(id)`, `removeFromCart(id)` vía `CartContext` | `Cart` |
+| `CartItem` | `id, nombre, imagen, cantidad, precioUnitario, subtotal` (`ItemCarritoDto`) | `updateQuantity(id, cantidad ± 1)` vía `CartContext` | `Cart` |
 | `SectionImgCard` | `id` | — | `SectionImg` |
 | Resto (`Navbar`, `Footer`, `Newsletter`, `SectionImg`, `AboutSection`, `AdSection`, `ViajesAdSection`, `OfertaSection`, `NosotrosSection`, `RecorridoSection`, `DestinoSection`, `ServicesTours`, `ServicesDiscount`, `ServicesBanks`, `ContactForm`, `ContactFormRedic`, `NavbarContact`, `FooterContact`) | ninguna | Navegación (`Link`, `useNavigate`) | — |
 
@@ -261,7 +271,7 @@ ContactPage
 
 | Export | Archivo | Forma | Usado por |
 |---|---|---|---|
-| `destinos` | `destinos.js` | `{id:'countryN', url, country, continent, name, alt, description, price:'400' (string), discount, bank, rating?, guide?}` | `CartContext`, `Cart`, `RecorridoSection`, `DestinoSection`, `ServicesTours` |
+| `destinos` | `destinos.js` | `{id:'countryN', url, country, continent, name, alt, description, price:'400' (string), discount, bank, rating?, guide?}` | `RecorridoSection`, `DestinoSection`, `ServicesTours` |
 | `hoteles` | `hoteles.js` | `{id, url:'hoteles', country, continent, name, alt, description, price}` | Importado en `HotelSection` pero ya no se usa (lo pisa el hook) |
 | `viajes` | `viajes.js` | `{id, page, title, subtitle}` (imagen y textos del hero) | `getPageByName` |
 | `ads`, `ad_viajes`, `ad_verano` | `ads.js` | `{id, title, subtitle?, description, off?}` | Sliders y ofertas |
