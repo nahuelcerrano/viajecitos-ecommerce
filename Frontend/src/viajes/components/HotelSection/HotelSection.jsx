@@ -24,6 +24,7 @@ export const HotelSection = ({ numCardstoShow }) => {
           defaultDisplayedDestinations.map(hotel => (
             <ViajesCard
               key = { hotel.id }
+              tipo='hotel'
               { ... hotel }
             />
           ))

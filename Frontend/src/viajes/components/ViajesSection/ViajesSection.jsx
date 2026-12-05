@@ -21,8 +21,9 @@ export const ViajesSection = ({ numCardsToShow }) => {
       <div className='grid grid-cols-4 gap-4'>
         {
           defaultDisplayedDestinations.map(destino => (
-            <ViajesCard 
+            <ViajesCard
               key = { destino.id }
+              tipo='destino'
               { ... destino }
             />
           ))
